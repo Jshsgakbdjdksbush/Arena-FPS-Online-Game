@@ -4,9 +4,21 @@ const { WebSocketServer } = require('ws');
 
 const rooms = new Map();   // kod -> odayi kuranin kontrol baglantisi
 const waiting = new Map(); // baglanti no -> katilan oyuncu
+const open = new Map();    // eslesmeye acik odalar: kod -> {key, son zaman}
 let next = 1;
 
-const server = http.createServer((q, r) => r.end('Arena FPS sunucusu calisiyor\n'));
+const server = http.createServer((q, r) => {
+  const url = new URL(q.url, 'http://x');
+  if (url.pathname === '/match') { // dereceli eslesme: bekleyen oda var mi?
+    const key = url.searchParams.get('key');
+    for (const [room, o] of open) {
+      if (o.until < Date.now()) open.delete(room);
+      else if (o.key === key) return r.end(room);
+    }
+    return r.end('');
+  }
+  r.end('Arena FPS sunucusu calisiyor\n');
+});
 const wss = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024 });
 
 server.on('upgrade', (req, sock, head) => {
@@ -25,7 +37,9 @@ server.on('upgrade', (req, sock, head) => {
     ws.on('error', () => ws.close());
     if (path === '/host') {
       rooms.set(room, ws);
-      ws.on('close', () => rooms.delete(room));
+      const key = url.searchParams.get('key');
+      if (key) open.set(room, { key, until: Date.now() + 22000 });
+      ws.on('close', () => { rooms.delete(room); open.delete(room); });
     } else if (path === '/join') {
       const n = next++;
       const w = { ws, room, early: [], peer: null };
